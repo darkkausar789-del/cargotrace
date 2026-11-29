@@ -1,0 +1,203 @@
+/* CargoTrace front-end: talks to the Laravel REST API (/api) with a Sanctum bearer token. */
+const STAT = ['CREATED', 'BOOKED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
+const EXT = ['CUSTOMS_HOLD', 'WEATHER_DELAY', 'PORT_CONGESTION', 'DAMAGED', 'MISROUTED', 'DOCUMENTATION_ISSUE'];
+const LC = { ON_TIME: '#1f7a4d', LOW: '#c9a100', MEDIUM: '#d9680f', HIGH: '#c4263a' };
+let ME = null, AFTER = null, RID = 0, F = { sort: 'created_at', dir: 'desc', page: 1 }, EP = 1, AP = 1;
+const $ = s => document.querySelector(s);
+const tok = () => localStorage.getItem('ct_token');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = t => t ? new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
+const loc = t => { const d = new Date(t - new Date(t).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16) };
+const iso = v => v ? new Date(v).toISOString() : v;
+const pill = (t, c) => `<span class="pill ${c || t}">${esc(String(t).replace(/_/g, ' '))}</span>`;
+const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v != null));
+const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 2600) };
+const opt = (L, sel, all) => (all ? `<option value="">${all}</option>` : '') + L.map(x => `<option value="${x.id}" ${x.id == sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+
+async function api(m, u, b) {
+  const h = { Accept: 'application/json' }; if (b) h['Content-Type'] = 'application/json'; if (tok()) h.Authorization = 'Bearer ' + tok();
+  let r; try { r = await fetch('/api' + u, { method: m, headers: h, body: b ? JSON.stringify(b) : undefined }) } catch (e) { return { status: 0, json: { message: 'Cannot reach the server.' } } }
+  let j = {}; try { j = await r.json() } catch (e) { }
+  if (r.status === 401 && u !== '/login') { localStorage.removeItem('ct_token'); ME = null; if (!api.b) { api.b = 1; setTimeout(() => { api.b = 0; route() }, 0) } }
+  return { status: r.status, json: j };
+}
+
+function dlg(title, fields, fn) {
+  const d = document.createElement('dialog');
+  const inp = f => f.t === 'select' ? `<select name="${f.n}">${f.o.map(o => `<option value="${esc(o[0])}" ${o[0] == f.v ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>` : f.t === 'area' ? `<textarea name="${f.n}" rows="2"></textarea>` : `<input name="${f.n}" type="${f.t || 'text'}" value="${esc(f.v ?? '')}" ${f.t === 'number' ? 'step="any"' : ''}>`;
+  d.innerHTML = `<h3>${title}</h3><form>${fields.map(f => `<label>${f.l}${inp(f)}<small data-e="${f.n}"></small></label>`).join('')}<p class="er"></p><div class="row r"><button type="button" class="b2" data-x>Cancel</button><button class="b1">Save</button></div></form>`;
+  document.body.appendChild(d); d.showModal();
+  d.querySelector('[data-x]').onclick = () => { d.close(); d.remove() };
+  d.querySelector('form').onsubmit = async ev => {
+    ev.preventDefault(); const btn = d.querySelector('.b1'); btn.disabled = true;
+    const r = await fn(clean(Object.fromEntries(new FormData(ev.target)))); btn.disabled = false;
+    d.querySelectorAll('[data-e]').forEach(x => x.textContent = ''); d.querySelector('.er').textContent = '';
+    if (r.status === 422) { const E = r.json.errors || {}; Object.keys(E).forEach(k => { const el = d.querySelector(`[data-e="${k}"]`); if (el) el.textContent = E[k][0]; else d.querySelector('.er').textContent = E[k][0] }); return }
+    if (r.status >= 400 || r.status === 0) { d.querySelector('.er').textContent = r.json.message || 'Request failed.'; return }
+    d.close(); d.remove(); toast('Saved'); route();
+  };
+}
+
+function initMap(id, pts, line) {
+  if (typeof L === 'undefined') { $('#' + id).innerHTML = '<p class="note">Leaflet could not be loaded. Check your internet connection.</p>'; return }
+  const m = L.map(id).setView([10, 100], 2);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(m);
+  const b = [];
+  pts.forEach(p => { L.circleMarker([p.lat, p.lng], { radius: p.r || 6, color: '#fff', weight: 1.5, fillColor: p.c, fillOpacity: .95 }).addTo(m).bindPopup(p.tip); b.push([p.lat, p.lng]) });
+  if (line) L.polyline(line, { color: '#0b6e7f', dashArray: '6 6', weight: 2 }).addTo(m);
+  if (b.length) m.fitBounds(b, { padding: [30, 30], maxZoom: 6 });
+  setTimeout(() => m.invalidateSize(), 60);
+}
+
+/* ---------- Views ---------- */
+function vLogin(msg) {
+  return `<div class="login"><div class="card"><h1>Cargo<span style="color:var(--ac)">Trace</span></h1><p class="sub">Global shipment visibility and tracking platform.</p>
+<form id="lf"><label>Email<input name="email" value="admin@cargotrace.test" autocomplete="username"></label><label>Password<input name="password" type="password" value="password" autocomplete="current-password"></label><p class="er">${esc(msg || '')}</p><button class="b1" style="width:100%">Sign in</button></form>
+<p class="sub" style="margin-top:16px">Demo accounts (password: <b>password</b>)</p><div class="row">
+<button class="b2 sm" data-a="demo" data-e="admin@cargotrace.test">Administrator</button><button class="b2 sm" data-a="demo" data-e="ops@cargotrace.test">Operator</button><button class="b2 sm" data-a="demo" data-e="andi@customer.test">Customer</button></div></div></div>`}
+
+async function vDash() {
+  const r = await api('GET', '/dashboard'); if (r.status !== 200) return err(r);
+  const d = r.json.data, bs = d.by_status || {}, mx = Math.max(1, ...STAT.map(s => bs[s] || 0)), cm = Math.max(1, ...d.by_carrier.map(c => c.total));
+  const et = d.exceptions_by_type || {}, em = Math.max(1, ...Object.values(et), 1);
+  return `<h1>Dashboard</h1><p class="sub">${ME.role === 'customer' ? 'Your shipments' : 'All shipments'}, calculated live from the database.</p>
+<div class="grid k6" style="margin-bottom:16px">${[['Total shipments', d.total_shipments], ['In transit', d.in_transit], ['Delivered', d.delivered], ['Delayed', d.delayed], ['Open exceptions', d.open_exceptions], ['Delay rate', d.delay_rate_percent + '%'], ['On-time delivery rate · KPI', d.on_time_delivery_percent + '%']].map(k => `<div class="kpi${k[0].includes('KPI') ? ' hl' : ''}"><small>${k[0]}</small><div>${k[1]}</div></div>`).join('')}</div>
+<div class="grid c2"><div class="card"><h2>Shipments by status</h2>${STAT.map(s => `<div class="bar"><span>${s.replace('_', ' ')}</span><i><s style="width:${100 * (bs[s] || 0) / mx}%"></s></i><b>${bs[s] || 0}</b></div>`).join('')}</div>
+<div class="card"><h2>Shipments by carrier</h2>${d.by_carrier.map(c => `<div class="bar"><span>${esc(c.name)}</span><i><s style="width:${100 * (c.total - c.delayed) / cm}%"></s><s class="d" style="width:${100 * c.delayed / cm}%"></s></i><b>${c.total}</b></div>`).join('')}<small style="color:var(--mut)">Teal = on schedule, orange = delayed</small></div>
+<div class="card"><h2>Exceptions by type</h2>${EXT.map(t => `<div class="bar"><span>${t.replace(/_/g, ' ')}</span><i><s style="width:${100 * (et[t] || 0) / em}%;${t === 'CUSTOMS_HOLD' ? 'background:var(--hi)' : ''}"></s></i><b>${et[t] || 0}</b></div>`).join('')}<small style="color:var(--mut)">Group A focus: customs hold</small></div></div>`
+}
+
+async function vShips() {
+  const q = new URLSearchParams(); Object.entries(F).forEach(([k, v]) => { if (v !== '' && v != null) q.set(k, v) });
+  const [r, c, l] = await Promise.all([api('GET', '/shipments?' + q), api('GET', '/carriers'), api('GET', '/locations')]);
+  if (r.status !== 200) return err(r);
+  const P = r.json, rows = P.data || [], ops = ME.role !== 'customer', C = c.json.data || [], Lc = l.json.data || [];
+  const th = (k, t) => `<th data-a="sort" data-k="${k}">${t}${F.sort === k ? (F.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
+  return `<div class="row between"><div><h1>Shipments</h1><p class="sub">${P.total} result(s). Search, filters, sorting and pagination run on the server.</p></div>${ops ? '<button class="b1" data-a="newship">New shipment</button>' : ''}</div>
+<div class="filters"><input data-f="q" placeholder="Search number or cargo" value="${esc(F.q || '')}"><select data-f="status"><option value="">Any status</option>${STAT.map(s => `<option ${F.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+<select data-f="carrier_id">${opt(C, F.carrier_id, 'Any carrier')}</select><select data-f="origin_id">${opt(Lc, F.origin_id, 'Any origin')}</select><select data-f="destination_id">${opt(Lc, F.destination_id, 'Any destination')}</select>
+<select data-f="delay"><option value="">Delay: any</option><option value="delayed" ${F.delay === 'delayed' ? 'selected' : ''}>Delayed</option><option value="on_time" ${F.delay === 'on_time' ? 'selected' : ''}>On schedule</option></select>
+<input type="date" data-f="date_from" value="${F.date_from || ''}" title="Expected arrival from"><input type="date" data-f="date_to" value="${F.date_to || ''}" title="Expected arrival to"></div>
+<div class="card tw" style="padding:0"><table><thead><tr>${th('shipment_number', 'Shipment')}<th>Route</th><th>Carrier</th>${ops ? '<th>Customer</th>' : ''}${th('status', 'Status')}${th('expected_arrival', 'Expected')}${th('estimated_arrival', 'ETA')}<th>Delay</th></tr></thead><tbody>
+${rows.map(s => `<tr><td><a href="#shipment-${s.id}">${esc(s.shipment_number)}</a></td><td>${esc(s.origin.name)} → ${esc(s.destination.name)}</td><td>${esc(s.carrier.name)}</td>${ops ? `<td>${esc(s.customer?.name)}</td>` : ''}<td>${pill(s.status)}</td><td>${fmt(s.expected_arrival)}</td><td>${fmt(s.estimated_arrival)}</td><td>${pill(s.delay.level)}</td></tr>`).join('') || '<tr><td colspan="8">No shipments match these filters. Clear a filter to see more.</td></tr>'}</tbody></table></div>
+<div class="pg"><button class="b2 sm" data-a="page" data-n="${P.current_page - 1}" ${P.current_page < 2 ? 'disabled' : ''}>Previous</button>Page ${P.current_page} of ${P.last_page}<button class="b2 sm" data-a="page" data-n="${P.current_page + 1}" ${P.current_page >= P.last_page ? 'disabled' : ''}>Next</button><button class="b2 sm" data-a="clear">Clear filters</button></div>`
+}
+
+async function vShip(id) {
+  const r = await api('GET', '/shipments/' + id);
+  if (r.status !== 200) return `<h1>${r.status === 403 ? 'Not allowed' : 'Not found'}</h1><p class="sub">${esc(r.json.message || '')} <a href="#shipments">Back to shipments</a></p>`;
+  const s = r.json.data, E = s.events || [], X = s.exceptions || [], ops = ME.role !== 'customer', done = s.status === 'DELIVERED', si = STAT.indexOf(s.status), d = s.delay;
+  AFTER = () => {
+    const pts = E.filter(e => e.latitude != null).map(e => ({ lat: e.latitude, lng: e.longitude, c: e.is_exception ? '#c4263a' : '#0b6e7f', r: 4, tip: `<b>${esc(e.event_type)}</b><br>${fmt(e.occurred_at)}<br>${esc(e.location?.name || e.description || '')}` }));
+    const cur = [...E].reverse().find(e => e.latitude != null);
+    if (cur) pts.push({ lat: cur.latitude, lng: cur.longitude, c: LC[d.level] || '#0b6e7f', r: 10, tip: `<b>Current position</b><br>${esc(s.status)} · ${fmt(cur.occurred_at)}` });
+    pts.push({ lat: s.origin.latitude, lng: s.origin.longitude, c: '#1f7a4d', r: 8, tip: 'Origin: ' + esc(s.origin.name) }, { lat: s.destination.latitude, lng: s.destination.longitude, c: '#12232e', r: 8, tip: 'Destination: ' + esc(s.destination.name) });
+    const path = [[s.origin.latitude, s.origin.longitude], ...E.filter(e => e.latitude != null && !e.is_exception).map(e => [e.latitude, e.longitude])];
+    if (done) path.push([s.destination.latitude, s.destination.longitude]);
+    initMap('map', pts, path);
+    api('GET', `/shipments/${id}/weather`).then(w => { const el = $('#wx'); if (!el) return; el.textContent = w.status === 200 && w.json.data ? `${w.json.data.temperature_c} °C, wind ${w.json.data.windspeed_kmh} km/h at ${w.json.data.location}` : (w.json.message || 'Weather is not available right now.') + ' Shipment data is still accurate.' });
+  };
+  return `<a href="#shipments">← All shipments</a><div class="row between" style="margin-top:6px"><div><h1>${esc(s.shipment_number)} ${pill(s.status)} ${pill(d.level)}</h1><p class="sub">${esc(s.origin.name)} → ${esc(s.destination.name)} · ${esc(s.carrier.name)} · ${esc(s.customer?.name)}</p></div>
+<div class="row">${ops && !done ? `<button class="b1 sm" data-a="addev" data-id="${s.id}" data-st="${s.status}">Add tracking event</button><button class="b2 sm" data-a="exc" data-id="${s.id}">Report exception</button><button class="b2 sm" data-a="eta" data-id="${s.id}" data-eta="${s.estimated_arrival}">Update ETA</button>` : ''}${ME.role === 'admin' ? `<button class="b2 sm danger" data-a="del" data-id="${s.id}">Delete</button>` : ''}</div></div>
+<div class="steps">${STAT.map((t, i) => `<span class="${i < si || done ? 'done' : i === si ? 'cur' : ''}">${t.replace('_', ' ')}</span>`).join('')}</div>
+<div class="grid c2"><div class="card"><h2>Details</h2><p>Cargo: <b>${esc(s.cargo_type)}</b> · ${Number(s.weight_kg).toLocaleString()} kg · ${s.volume_m3} m³<br>Expected departure: ${fmt(s.expected_departure)}<br>Expected arrival: ${fmt(s.expected_arrival)}<br>${done ? 'Actual arrival' : 'Estimated arrival'}: <b>${fmt(s.estimated_arrival)}</b></p>
+${(s.items || []).length ? `<p>Items: ${s.items.map(i => `${esc(i.description)} × ${i.quantity}`).join(', ')}</p>` : ''}
+<h2>Delay analysis</h2><p>${pill(d.level)} ${esc(d.reason)}</p><h2>Destination weather</h2><div id="wx">Loading…</div><p class="note">Weather is context only. It is not evidence of a predicted delay.</p></div>
+<div class="card"><h2>Route map</h2><div id="map" class="mapbox"></div></div></div>
+<div class="grid c2"><div class="card"><h2>Tracking timeline</h2><ul class="tl">${[...E].reverse().map(e => `<li class="${e.is_exception ? 'ex' : ''}"><b>${esc(e.event_type.replace('_', ' '))}</b> ${e.is_exception ? pill('EXCEPTION') : ''}<br>${esc(e.description || '')}<br><small>${fmt(e.occurred_at)}${e.location ? ' · ' + esc(e.location.name) : ''}${e.latitude != null ? ` (${(+e.latitude).toFixed(2)}, ${(+e.longitude).toFixed(2)})` : ''}</small></li>`).join('')}</ul></div>
+<div class="card"><h2>Exceptions</h2>${X.map(x => `<p>${pill(x.status)} ${pill(x.severity)} <b>${x.type.replace(/_/g, ' ')}</b><br><small style="color:var(--mut)">${esc(x.description || '')} · detected ${fmt(x.detected_at)}${x.resolved_at ? ' · resolved ' + fmt(x.resolved_at) : ''}</small>${ops && x.status !== 'RESOLVED' ? `<br>${x.status === 'OPEN' ? `<button class="b2 sm" data-a="exs" data-id="${x.id}" data-s="INVESTIGATING">Investigate</button> ` : ''}<button class="b2 sm" data-a="exs" data-id="${x.id}" data-s="RESOLVED">Resolve</button>` : ''}</p>`).join('') || '<p>No exceptions on this shipment.</p>'}</div></div>`
+}
+
+async function vMap() {
+  const r = await api('GET', '/shipments?per_page=100'); if (r.status !== 200) return err(r);
+  const A = (r.json.data || []).filter(s => s.status !== 'DELIVERED' && s.latest_event && s.latest_event.latitude != null);
+  AFTER = () => initMap('map', A.map(s => ({ lat: s.latest_event.latitude, lng: s.latest_event.longitude, c: LC[s.delay.level] || '#0b6e7f', r: 8, tip: `<b><a href="#shipment-${s.id}">${esc(s.shipment_number)}</a></b><br>${esc(s.status)} · ${esc(s.delay.level)}<br>${fmt(s.latest_event.occurred_at)}<br>${esc(s.latest_event.description || '')}` })));
+  return `<h1>Live map</h1><p class="sub">Latest known position of every active shipment. Colour shows delay level. ${A.length} shipment(s) on the map.</p><div id="map" class="mapbox" style="height:520px"></div>`
+}
+
+async function vEx() {
+  const r = await api('GET', '/exceptions?page=' + EP); if (r.status !== 200) return err(r);
+  const P = r.json, ops = ME.role !== 'customer';
+  return `<h1>Exceptions</h1><p class="sub">Customs holds, damage, misrouting and other disruptions.</p><div class="card tw" style="padding:0"><table><thead><tr><th>Shipment</th><th>Type</th><th>Severity</th><th>Status</th><th>Detected</th><th>Resolved</th>${ops ? '<th></th>' : ''}</tr></thead><tbody>${(P.data || []).map(x => `<tr><td><a href="#shipment-${x.shipment_id}">${esc(x.shipment?.shipment_number)}</a></td><td>${x.type.replace(/_/g, ' ')}</td><td>${pill(x.severity)}</td><td>${pill(x.status)}</td><td>${fmt(x.detected_at)}</td><td>${fmt(x.resolved_at)}</td>${ops ? `<td>${x.status === 'OPEN' ? `<button class="b2 sm" data-a="exs" data-id="${x.id}" data-s="INVESTIGATING">Investigate</button> ` : ''}${x.status !== 'RESOLVED' ? `<button class="b2 sm" data-a="exs" data-id="${x.id}" data-s="RESOLVED">Resolve</button>` : ''}</td>` : ''}</tr>`).join('') || '<tr><td colspan="7">No exceptions to show.</td></tr>'}</tbody></table></div>
+<div class="pg"><button class="b2 sm" data-a="expage" data-n="${P.current_page - 1}" ${P.current_page < 2 ? 'disabled' : ''}>Previous</button>Page ${P.current_page} of ${P.last_page}<button class="b2 sm" data-a="expage" data-n="${P.current_page + 1}" ${P.current_page >= P.last_page ? 'disabled' : ''}>Next</button></div>`
+}
+
+async function vAlerts() {
+  const r = await api('GET', '/notifications'); const L = r.json.data || [];
+  const html = `<h1>Notifications</h1><p class="sub">In-app notifications about your shipments.</p><div class="card">${L.map(n => `<p style="${n.read_at ? 'opacity:.65' : ''}">${n.read_at ? '' : pill('NEW', 'LOW')} ${n.shipment_id ? `<a href="#shipment-${n.shipment_id}">${esc(n.message)}</a>` : esc(n.message)}<br><small style="color:var(--mut)">${fmt(n.created_at)}</small></p>`).join('') || '<p>You are all caught up.</p>'}</div>`;
+  api('PATCH', '/notifications/read'); return html
+}
+
+async function vMaster() {
+  const [c, l] = await Promise.all([api('GET', '/carriers'), api('GET', '/locations')]); const adm = ME.role === 'admin';
+  return `<h1>Master data</h1><p class="sub">Carriers and locations. Only administrators can add them.</p>
+<div class="grid c2"><div class="card"><div class="row between"><h2>Carriers</h2>${adm ? '<button class="b2 sm" data-a="addcar">Add carrier</button>' : ''}</div>${(c.json.data || []).map(x => `<p>${esc(x.name)} ${pill(x.code, 'LOW')}</p>`).join('')}</div>
+<div class="card"><div class="row between"><h2>Locations</h2>${adm ? '<button class="b2 sm" data-a="addloc">Add location</button>' : ''}</div>${(l.json.data || []).map(x => `<p>${esc(x.name)}, ${esc(x.country)} <small style="color:var(--mut)">${x.latitude}, ${x.longitude}</small></p>`).join('')}</div></div>`
+}
+
+async function vAudit() {
+  const r = await api('GET', '/audit-logs?page=' + AP); if (r.status !== 200) return err(r); const P = r.json;
+  return `<h1>Audit log</h1><p class="sub">Who did what, and when.</p><div class="card tw" style="padding:0"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Detail</th></tr></thead><tbody>${(P.data || []).map(a => `<tr><td>${fmt(a.created_at)}</td><td>${esc(a.user?.name || 'system')}</td><td>${esc(a.action)}</td><td>${esc(a.entity_type)}#${a.entity_id}</td><td>${esc(a.details || '')}</td></tr>`).join('') || '<tr><td colspan="5">No entries yet.</td></tr>'}</tbody></table></div>
+<div class="pg"><button class="b2 sm" data-a="aupage" data-n="${P.current_page - 1}" ${P.current_page < 2 ? 'disabled' : ''}>Previous</button>Page ${P.current_page} of ${P.last_page}<button class="b2 sm" data-a="aupage" data-n="${P.current_page + 1}" ${P.current_page >= P.last_page ? 'disabled' : ''}>Next</button></div>`
+}
+
+const err = r => `<h1>${r.status === 403 ? 'Not allowed' : 'Something went wrong'}</h1><p class="sub">${esc(r.json.message || 'Request failed.')} ${r.status === 422 ? 'Check the filter values.' : ''}</p>`;
+
+function shell(body, pg, unread) {
+  const N = [['dashboard', 'Dashboard'], ['shipments', 'Shipments'], ['map', 'Live map'], ['exceptions', 'Exceptions'], ['alerts', 'Notifications' + (unread ? ` (${unread})` : '')], ['master', 'Master data'], ...(ME.role === 'admin' ? [['audit', 'Audit log']] : [])];
+  return `<div class="shell"><nav class="side"><b>Cargo<i>Trace</i></b>${N.map(n => `<a href="#${n[0]}" class="${pg === n[0] ? 'on' : ''}">${n[1]}</a>`).join('')}<div class="me">${esc(ME.name)}<br>${ME.role}<br><a href="#" data-a="logout" style="color:#5fd0e2;display:inline">Sign out</a></div></nav><main>${body}</main></div>`
+}
+
+async function route() {
+  const id = ++RID, app = $('#app'); AFTER = null;
+  if (!ME) {
+    if (!tok()) { app.innerHTML = vLogin(); return }
+    const r = await api('GET', '/user'); if (r.status !== 200) { localStorage.removeItem('ct_token'); app.innerHTML = vLogin(); return }
+    ME = r.json.data;
+  }
+  const h = location.hash.slice(1) || 'dashboard', [pg, pid] = h.split('-');
+  const V = { dashboard: vDash, shipments: vShips, map: vMap, exceptions: vEx, alerts: vAlerts, master: vMaster, audit: vAudit };
+  const [body, n] = await Promise.all([pg === 'shipment' ? vShip(+pid) : (V[pg] || vDash)(), api('GET', '/notifications')]);
+  if (id !== RID || !ME) return;
+  app.innerHTML = shell(body, pg === 'shipment' ? 'shipments' : (V[pg] ? pg : 'dashboard'), (n.json.data || []).filter(x => !x.read_at).length);
+  if (AFTER) AFTER();
+}
+
+/* ---------- Events ---------- */
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'lf') return; e.preventDefault();
+  const r = await api('POST', '/login', Object.fromEntries(new FormData(e.target)));
+  if (r.status === 200) { localStorage.setItem('ct_token', r.json.token); ME = r.json.user; location.hash = 'dashboard'; route() }
+  else $('#app').innerHTML = vLogin(r.json.errors?.email?.[0] || r.json.message || 'Login failed.');
+});
+document.addEventListener('change', e => { const f = e.target.dataset.f; if (f) { F[f] = e.target.value; F.page = 1; route() } });
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-a]'); if (!t || t.tagName === 'SELECT') return; const a = t.dataset.a, id = t.dataset.id;
+  if (a === 'demo') { const r = await api('POST', '/login', { email: t.dataset.e, password: 'password' }); if (r.status === 200) { localStorage.setItem('ct_token', r.json.token); ME = r.json.user; location.hash = 'dashboard'; route() } else toast(r.json.message || 'Login failed') }
+  else if (a === 'logout') { e.preventDefault(); await api('POST', '/logout'); localStorage.removeItem('ct_token'); ME = null; location.hash = ''; route() }
+  else if (a === 'sort') { const k = t.dataset.k; F.dir = F.sort === k && F.dir === 'desc' ? 'asc' : 'desc'; F.sort = k; route() }
+  else if (a === 'page') { F.page = +t.dataset.n; route() }
+  else if (a === 'expage') { EP = +t.dataset.n; route() }
+  else if (a === 'aupage') { AP = +t.dataset.n; route() }
+  else if (a === 'clear') { F = { sort: 'created_at', dir: 'desc', page: 1 }; route() }
+  else if (a === 'newship') {
+    const [cu, ca, lo] = await Promise.all([api('GET', '/customers'), api('GET', '/carriers'), api('GET', '/locations')]); const O = x => (x.json.data || []).map(i => [i.id, i.name]);
+    dlg('New shipment', [{ n: 'customer_id', l: 'Customer', t: 'select', o: O(cu) }, { n: 'carrier_id', l: 'Carrier', t: 'select', o: O(ca) }, { n: 'origin_id', l: 'Origin', t: 'select', o: O(lo) }, { n: 'destination_id', l: 'Destination', t: 'select', o: O(lo), v: (lo.json.data[1] || {}).id }, { n: 'cargo_type', l: 'Cargo type' }, { n: 'weight_kg', l: 'Weight (kg)', t: 'number' }, { n: 'volume_m3', l: 'Volume (m³)', t: 'number' }, { n: 'item_description', l: 'First item (optional)' }, { n: 'item_quantity', l: 'Item quantity', t: 'number', v: 1 }, { n: 'expected_departure', l: 'Expected departure', t: 'datetime-local', v: loc(Date.now() + 864e5) }, { n: 'expected_arrival', l: 'Expected arrival', t: 'datetime-local', v: loc(Date.now() + 15 * 864e5) }], b => {
+      const body = { ...b, expected_departure: iso(b.expected_departure), expected_arrival: iso(b.expected_arrival) };
+      if (b.item_description) body.items = [{ description: b.item_description, quantity: +b.item_quantity || 1, weight_kg: +b.weight_kg || 0 }];
+      delete body.item_description; delete body.item_quantity; return api('POST', '/shipments', body)
+    });
+  }
+  else if (a === 'addev') {
+    const lo = await api('GET', '/locations'), nx = STAT[STAT.indexOf(t.dataset.st) + 1];
+    dlg('Add tracking event', [{ n: 'event_type', l: 'Event type', t: 'select', o: [...(nx ? [[nx, nx + ' (next status)']] : []), ['UPDATE', 'UPDATE (position only)']] }, { n: 'occurred_at', l: 'Time (leave empty for now)', t: 'datetime-local' }, { n: 'location_id', l: 'Location', t: 'select', o: [['', '– none (use coordinates) –'], ...(lo.json.data || []).map(i => [i.id, i.name])] }, { n: 'latitude', l: 'Latitude (if no location)', t: 'number' }, { n: 'longitude', l: 'Longitude (if no location)', t: 'number' }, { n: 'estimated_arrival', l: 'New ETA (optional)', t: 'datetime-local' }, { n: 'description', l: 'Description' }],
+      b => api('POST', `/shipments/${id}/tracking`, { ...b, occurred_at: b.occurred_at ? iso(b.occurred_at) : new Date().toISOString(), ...(b.estimated_arrival ? { estimated_arrival: iso(b.estimated_arrival) } : {}) }));
+  }
+  else if (a === 'exc') dlg('Report exception', [{ n: 'type', l: 'Type', t: 'select', o: EXT.map(x => [x, x.replace(/_/g, ' ')]) }, { n: 'severity', l: 'Severity', t: 'select', o: ['LOW', 'MEDIUM', 'HIGH'].map(x => [x, x]) }, { n: 'description', l: 'Description', t: 'area' }], b => api('POST', `/shipments/${id}/exceptions`, b));
+  else if (a === 'eta') dlg('Update estimated arrival', [{ n: 'estimated_arrival', l: 'Estimated arrival', t: 'datetime-local', v: loc(new Date(t.dataset.eta)) }], b => api('PATCH', '/shipments/' + id, { estimated_arrival: iso(b.estimated_arrival) }));
+  else if (a === 'exs') { const r = await api('PATCH', '/exceptions/' + id, { status: t.dataset.s }); toast(r.status === 200 ? 'Exception updated' : (r.json.errors?.status?.[0] || r.json.message)); route() }
+  else if (a === 'del') { if (confirm('Delete this shipment and its history?')) { const r = await api('DELETE', '/shipments/' + id); toast(r.status === 204 ? 'Shipment deleted' : r.json.message); location.hash = 'shipments'; route() } }
+  else if (a === 'addcar') dlg('Add carrier', [{ n: 'name', l: 'Name' }, { n: 'code', l: 'Code' }], b => api('POST', '/carriers', b));
+  else if (a === 'addloc') dlg('Add location', [{ n: 'name', l: 'Name' }, { n: 'country', l: 'Country code (2 letters)' }, { n: 'latitude', l: 'Latitude', t: 'number' }, { n: 'longitude', l: 'Longitude', t: 'number' }], b => api('POST', '/locations', b));
+});
+window.addEventListener('hashchange', route); route();
