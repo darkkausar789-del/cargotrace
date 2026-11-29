@@ -19,6 +19,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('shipments/{shipment}/weather', WeatherController::class);
 
     Route::get('customers', [LookupController::class, 'customers']);
+    Route::get('currencies', [LookupController::class, 'currencies']);
     Route::get('carriers', [MasterDataController::class, 'carriers']);
     Route::post('carriers', [MasterDataController::class, 'storeCarrier']);
     Route::get('locations', [MasterDataController::class, 'locations']);

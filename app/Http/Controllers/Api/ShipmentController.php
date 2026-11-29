@@ -45,6 +45,8 @@ class ShipmentController extends Controller
             'destination_id' => 'required|exists:locations,id|different:origin_id',
             'cargo_type' => 'required|string|max:100',
             'weight_kg' => 'required|numeric|gt:0', 'volume_m3' => 'required|numeric|gt:0',
+            'cargo_value' => 'nullable|required_with:currency|numeric|min:0',
+            'currency' => ['nullable', 'required_with:cargo_value', Rule::in(array_keys(config('cargotrace.rates')))],
             'expected_departure' => 'required|date', 'expected_arrival' => 'required|date|after:expected_departure',
             'items' => 'sometimes|array', 'items.*.description' => 'required|string|max:200',
             'items.*.quantity' => 'required|integer|min:1', 'items.*.weight_kg' => 'required|numeric|min:0',

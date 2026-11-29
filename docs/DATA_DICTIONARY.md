@@ -15,6 +15,9 @@ All tables have `id` (PK) and `created_at` / `updated_at` unless noted.
 | shipments | cargo_type, weight_kg, volume_m3 | string, decimal | weight and volume must be > 0 |
 | shipments | expected_departure, expected_arrival | datetime | planned schedule; arrival must be after departure |
 | shipments | estimated_arrival | datetime | current ETA; compared with expected_arrival for delay |
+| shipments | cargo_value, currency | decimal(15,2), char(3) | optional; amount in its own currency (ISO 4217 code) |
+| shipments | base_value, base_currency | decimal(15,2), char(3) | cargo value converted once, at creation, into the base currency |
+| shipments | exchange_rate, rate_at | decimal(18,8), datetime | rate used for that conversion and when; never recalculated |
 | shipments | status | string, indexed | `CREATED, BOOKED, PICKED_UP, IN_TRANSIT, DELIVERED`; not mass-assignable |
 | shipment_items | shipment_id (FK, cascade), description, quantity, weight_kg | | detail of cargo lines |
 | tracking_events | shipment_id (FK, cascade) | | append-only history |
@@ -32,3 +35,5 @@ All tables have `id` (PK) and `created_at` / `updated_at` unless noted.
 Design decisions: `shipments hasMany tracking_events` because a shipment has many historical events and old events are never overwritten;
 a shipment `belongsTo` one customer, one carrier, one origin and one destination; items cascade-delete with their shipment;
 `tracking_events` has a composite index on `(shipment_id, occurred_at)` for the timeline query; soft delete is not used.
+
+Currency design: amounts are stored as fixed-precision decimals (never floats), with an ISO 4217 code. A shipment keeps the rate that was used at creation, so old totals do not change when rates change. Dashboard totals are shown per currency and converted to the base currency (`BASE_CURRENCY`). Rates in `config/cargotrace.php` are static demo values.

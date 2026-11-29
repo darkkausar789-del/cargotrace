@@ -9,13 +9,17 @@ use Illuminate\Validation\ValidationException;
 
 class ShipmentService
 {
-    public function __construct(private ActivityService $activity) {}
+    public function __construct(private ActivityService $activity, private CurrencyService $currency) {}
 
     public function create(array $data, User $actor): Shipment
     {
         return DB::transaction(function () use ($data, $actor) {
             $s = new Shipment(Arr::except($data, ['items']));
             $s->estimated_arrival = $data['expected_arrival'];
+            if (isset($data['cargo_value'], $data['currency'])) {
+                [$base, $rate] = $this->currency->convert((float) $data['cargo_value'], $data['currency']);
+                $s->forceFill(['base_value' => $base, 'base_currency' => $this->currency->base(), 'exchange_rate' => $rate, 'rate_at' => now()]);
+            }
             $s->forceFill(['shipment_number' => $this->nextNumber(), 'status' => 'CREATED'])->save();
             foreach ($data['items'] ?? [] as $item) {
                 $s->items()->create($item);

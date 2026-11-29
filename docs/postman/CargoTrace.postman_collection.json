@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "CargoTrace API (Group A)",
+    "name": "CargoTrace API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Run with the Collection Runner in order. Demo accounts use password `password`. Start the app with `php artisan serve` and `php artisan migrate:fresh --seed` first."
   },
@@ -235,7 +235,7 @@
           }
         },
         {
-          "name": "Create shipment (Group A lane Singapore to Rotterdam)",
+          "name": "Create shipment with cargo value in EUR (Singapore to Rotterdam)",
           "event": [
             {
               "listen": "test",
@@ -244,6 +244,8 @@
                 "exec": [
                   "pm.test(\"Status is 201\", () => pm.expect([201]).to.include(pm.response.code));",
                   "const d = pm.response.json().data;",
+                  "pm.expect(d.currency).to.eql(\"EUR\");",
+                  "pm.expect(d.base_value).to.be.above(0);",
                   "pm.expect(d.status).to.eql(\"CREATED\");",
                   "pm.collectionVariables.set(\"shipmentId\", d.id);"
                 ]
@@ -265,7 +267,7 @@
             "url": "{{baseUrl}}/shipments",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": 3,\n  \"carrier_id\": 1,\n  \"origin_id\": 2,\n  \"destination_id\": 6,\n  \"cargo_type\": \"Electronics\",\n  \"weight_kg\": 12000,\n  \"volume_m3\": 40,\n  \"expected_departure\": \"{{depart}}\",\n  \"expected_arrival\": \"{{arrive}}\",\n  \"items\": [\n    {\n      \"description\": \"Laptops\",\n      \"quantity\": 300,\n      \"weight_kg\": 12000\n    }\n  ]\n}"
+              "raw": "{\n  \"customer_id\": 3,\n  \"carrier_id\": 1,\n  \"origin_id\": 2,\n  \"destination_id\": 6,\n  \"cargo_type\": \"Electronics\",\n  \"weight_kg\": 12000,\n  \"volume_m3\": 40,\n  \"expected_departure\": \"{{depart}}\",\n  \"expected_arrival\": \"{{arrive}}\",\n  \"items\": [\n    {\n      \"description\": \"Laptops\",\n      \"quantity\": 300,\n      \"weight_kg\": 12000\n    }\n  ],\n  \"cargo_value\": 12500,\n  \"currency\": \"EUR\"\n}"
             }
           }
         },
@@ -1258,7 +1260,7 @@
           }
         },
         {
-          "name": "Dashboard (Group A KPI)",
+          "name": "Dashboard (KPIs and cargo value)",
           "event": [
             {
               "listen": "test",
@@ -1268,7 +1270,8 @@
                   "pm.test(\"Status is 200\", () => pm.expect([200]).to.include(pm.response.code));",
                   "const d = pm.response.json().data;",
                   "pm.expect(d.on_time_delivery_percent).to.be.a(\"number\");",
-                  "pm.expect(d.exceptions_by_type).to.exist;"
+                  "pm.expect(d.exceptions_by_type).to.exist;",
+                  "pm.expect(d.cargo_value_base).to.be.a(\"number\");"
                 ]
               }
             }
