@@ -1,0 +1,4 @@
+Append these lines to BOTH .env and .env.example (the .env.example copy must not contain secrets):
+
+DELAY_LOW_HOURS=6
+DELAY_MEDIUM_HOURS=12
