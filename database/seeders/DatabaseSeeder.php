@@ -42,7 +42,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         mt_srand(7);
-        foreach ([['Admin Dewi', 'admin@cargotrace.test', 'admin'], ['Operator Budi', 'ops@cargotrace.test', 'operator'],
+        foreach ([['Admin Kausar', 'admin@cargotrace.test', 'admin'], ['Operator Budi', 'ops@cargotrace.test', 'operator'],
             ['Andi (PT Maju Jaya)', 'andi@customer.test', 'customer'], ['Sari (CV Lestari)', 'sari@customer.test', 'customer']] as [$n, $e, $r]) {
             User::forceCreate(['name' => $n, 'email' => $e, 'role' => $r, 'password' => Hash::make('password')]);
         }
