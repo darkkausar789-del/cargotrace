@@ -117,6 +117,18 @@ erDiagram
 Password hashing, Sanctum tokens, server-side policy and role checks, request validation on every write, Eloquent parameter binding,
 `$fillable` allow-lists (`role`, `status` and the converted currency fields are not mass-assignable), login throttling, HTML escaping in the UI, secrets only in `.env` (git-ignored).
 
+## Design decisions
+
+These choices were made by the team. Each one is configuration, so it can change without touching the business logic.
+
+| Decision | Choice | Why |
+|---|---|---|
+| Delay bands | LOW up to 6 h, MEDIUM up to 24 h, HIGH above | Matches the example rule in the course brief; sea lanes take weeks, so one day is a sensible MEDIUM limit |
+| Base currency | USD | Common reference for global freight; change with BASE_CURRENCY |
+| Cargo value | Optional, one currency per shipment, converted once at creation and the rate is stored | Totals never change retroactively |
+| Exchange rates | Static demo values in config/cargotrace.php | No external dependency and deterministic tests; a rate API is future work |
+| KPIs | On-time delivery rate (primary), average delay, average exception resolution time | Covers the KPIs named in the group examples of the brief |
+| Demo exceptions | Spread evenly over the six types | Neutral for a global scenario |
 ## Known limitations / future work
 
 User management screen, Chart.js charts, email notifications, geocoding, Docker and CI are not implemented. Exchange rates are static demo values (a rate API is future work).
