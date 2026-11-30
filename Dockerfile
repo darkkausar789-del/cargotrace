@@ -26,5 +26,8 @@ COPY --from=assets /app/public/build ./public/build
 RUN composer install --no-dev --optimize-autoloader --no-interaction \
     && chown -R www-data:www-data storage bootstrap/cache
 
-EXPOSE 80
+RUN sed -i 's/Listen 80/Listen 3000/' /etc/apache2/ports.conf \
+    && sed -i 's/<VirtualHost \*:80>/<VirtualHost *:3000>/' /etc/apache2/sites-available/000-default.conf
+
+EXPOSE 3000
 CMD php artisan migrate --force && apache2-foreground
