@@ -1,5 +1,5 @@
 <?php
-use App\Http\Controllers\Api\{AuthController, DashboardController, ExceptionController, LookupController, MasterDataController, ShipmentController, TrackingController, WeatherController};
+use App\Http\Controllers\Api\{AuthController, DashboardController, ExceptionController, GeocodeController, LookupController, MasterDataController, ShipmentController, TrackingController, UserController, WeatherController};
 use Illuminate\Support\Facades\Route;
 
 Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
@@ -17,6 +17,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('exceptions', [LookupController::class, 'exceptions']);
     Route::patch('exceptions/{exception}', [ExceptionController::class, 'update']);
     Route::get('shipments/{shipment}/weather', WeatherController::class);
+    Route::get('geocode', GeocodeController::class);
+
+    Route::get('users', [UserController::class, 'index']);
+    Route::post('users', [UserController::class, 'store']);
+    Route::patch('users/{user}', [UserController::class, 'update']);
+    Route::delete('users/{user}', [UserController::class, 'destroy']);
 
     Route::get('customers', [LookupController::class, 'customers']);
     Route::get('currencies', [LookupController::class, 'currencies']);

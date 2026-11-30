@@ -1,6 +1,6 @@
 # CargoTrace – Global Shipment Visibility & Tracking Platform
 
-Web Programming 2 final project (Laravel 12, MySQL, Sanctum, Blade, Vanilla JS, Leaflet).
+Web Programming 2 final project (Laravel 12, MySQL, Sanctum, Blade, Vanilla JS, Chart.js, Leaflet).
 Logistics operators manage shipments and tracking events; customers follow status, ETA, timeline and route on a map.
 
 ## Scenario
@@ -21,10 +21,10 @@ Delay rules and the base currency are configuration, not code (`.env`). See `doc
 - Append-only tracking events with timestamp ordering rules; timeline separates normal events from exceptions; current position from the latest valid event.
 - Deterministic delay rules with the reason and values shown; exceptions with severity, status and detection/resolution time.
 - Multi-currency cargo value: stored with an ISO currency code, converted once into the base currency, and the rate used is stored with the shipment.
-- Role-based access (administrator, operator, customer) enforced on the server with a policy; customers only see their own shipments.
+- Role-based access (administrator, operator, customer) enforced on the server with a policy; administrators can manage users and roles; customers only see their own shipments.
 - Leaflet + OpenStreetMap map with origin, destination, tracking points and popups; routes crossing the Pacific are drawn correctly.
-- Weather of the destination via Laravel HTTP Client (Open-Meteo) with timeout and error handling. Weather is context only, not a delay prediction.
-- Dashboard from database data, search, filters, sorting, server-side pagination, in-app notifications and an audit log.
+- External API integrations via Laravel HTTP Client (Open-Meteo Weather & Open-Meteo Geocoding for coordinate lookup) with timeout and error handling. Weather is context only, not a delay prediction.
+- Dashboard from database data with Chart.js visualizations, search, filters, sorting, server-side pagination, in-app notifications and an audit log.
 
 ## Setup
 
@@ -79,6 +79,8 @@ Set `APP_DEBUG=false` in production so errors do not leak stack traces. A Postma
 | GET/POST | `/api/shipments/{id}/exceptions` | view: owner/staff, create: staff |
 | GET | `/api/exceptions`, PATCH `/api/exceptions/{id}` | list: any (scoped), update: staff |
 | GET/POST | `/api/carriers`, `/api/locations` | read: any, create: admin |
+| GET | `/api/geocode?q=...` | staff |
+| GET/POST/PATCH/DELETE | `/api/users`, `/api/users/{id}` | admin |
 | GET | `/api/customers` | staff |
 | GET | `/api/currencies` | any |
 | GET | `/api/shipments/{id}/weather` | owner, staff |
@@ -87,9 +89,14 @@ Set `APP_DEBUG=false` in production so errors do not leak stack traces. A Postma
 
 ## Architecture
 
-```
-Browser (Blade + JS) -> routes + auth:sanctum -> Controllers (validate, authorize) -> Services -> Eloquent -> MySQL
-                                                                                      \-> HTTP Client -> Open-Meteo
+```mermaid
+flowchart LR
+    Browser["Browser (Blade + JS + Chart.js + Leaflet)"] -->|"Bearer Token"| Routes["Routes + auth:sanctum"]
+    Routes --> Controllers["Controllers (Validate & Authorize)"]
+    Controllers --> Services["Service Layer (Shipment, Tracking, ETA, Exception, Currency, Activity)"]
+    Services --> Models["Eloquent ORM"]
+    Models --> MySQL[("MySQL 8+")]
+    Controllers -->|"Laravel HTTP Client"| OpenMeteo["Open-Meteo APIs (Weather & Geocoding)"]
 ```
 `ShipmentService` (create, transitions, currency conversion at creation), `TrackingService` (append-only events), `EtaService` (delay rules), `ExceptionService` (exception lifecycle),
 `CurrencyService` (conversion with configured rates), `ActivityService` (audit log, notifications). `ShipmentPolicy` authorizes shipment access.
@@ -131,14 +138,14 @@ These choices were made by the team. Each one is configuration, so it can change
 | Demo exceptions | Spread evenly over the six types | Neutral for a global scenario |
 ## Known limitations / future work
 
-User management screen, Chart.js charts, email notifications, geocoding, Docker and CI are not implemented. Exchange rates are static demo values (a rate API is future work).
+Email notifications are not implemented (in-app notifications are active). Exchange rates are static demo values (a live rate API is future work).
 Shipment numbers derive from the highest id (the unique constraint prevents duplicates, but a retry on conflict is not implemented). Seeded positions are synthetic and follow approximate lanes.
 
 ## Deployment
 
-Live URL: _add after deployment_. Demo account: `ops@cargotrace.test` / `password`.
+Live URL: https://cargotrace-production-3c942d02.up.railway.app (hosted on Railway with Docker + MySQL). Demo account: `admin@cargotrace.test` / `password` or `ops@cargotrace.test` / `password`.
 
 ## Attribution
 
-Laravel, Laravel Sanctum, Leaflet, OpenStreetMap contributors (map tiles), Open-Meteo (weather API), Instrument Sans font (Google Fonts).
-Parts of the code were written with the help of an AI assistant (Claude); the team reviewed and tested them. _Adjust this line to your lecturer's policy._
+Laravel, Laravel Sanctum, Chart.js, Leaflet, OpenStreetMap contributors (map tiles), Open-Meteo (weather and geocoding APIs), Instrument Sans font (Google Fonts).
+Parts of the code were developed with AI assistance and reviewed, tested, and verified by the author.

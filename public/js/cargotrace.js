@@ -60,10 +60,16 @@ async function vDash(){
  const r=await api('GET','/dashboard');if(r.status!==200)return err(r);
  const d=r.json.data,bs=d.by_status||{},mx=Math.max(1,...STAT.map(s=>bs[s]||0)),cm=Math.max(1,...d.by_carrier.map(c=>c.total));
  const et=d.exceptions_by_type||{},em=Math.max(1,...Object.values(et),1);
+ AFTER=()=>{
+  if(typeof Chart==='undefined')return;
+  const c1=$('#ch-status'),c2=$('#ch-carrier');
+  if(c1)new Chart(c1,{type:'doughnut',data:{labels:STAT.map(s=>s.replace('_',' ')),datasets:[{data:STAT.map(s=>bs[s]||0),backgroundColor:['#64748b','#0b6e7f','#2b7a78','#1f7a4d','#12232e']}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right'}}}});
+  if(c2)new Chart(c2,{type:'bar',data:{labels:d.by_carrier.map(c=>c.name),datasets:[{label:'On schedule',data:d.by_carrier.map(c=>c.total-c.delayed),backgroundColor:'#0b6e7f'},{label:'Delayed',data:d.by_carrier.map(c=>c.delayed),backgroundColor:'#d9680f'}]},options:{responsive:true,maintainAspectRatio:false,scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0}}}}});
+ };
  return`<h1>Dashboard</h1><p class="sub">${ME.role==='customer'?'Your shipments':'All shipments'}, calculated live from the database.</p>
 <div class="grid k6" style="margin-bottom:16px">${[['Total shipments',d.total_shipments],['In transit',d.in_transit],['Delivered',d.delivered],['Delayed',d.delayed],['Open exceptions',d.open_exceptions],['Delay rate',d.delay_rate_percent+'%'],['On-time delivery rate',d.on_time_delivery_percent+'%'],['Avg delay (h)',d.avg_delay_hours],['Avg exception resolution (h)',d.avg_exception_resolution_hours],['Cargo value ('+d.base_currency+')',fmtMoney(d.cargo_value_base)]].map(k=>`<div class="kpi${k[0].startsWith('On-time')?' hl':''}"><small>${k[0]}</small><div>${k[1]}</div></div>`).join('')}</div>
-<div class="grid c2"><div class="card"><h2>Shipments by status</h2>${STAT.map(s=>`<div class="bar"><span>${s.replace('_',' ')}</span><i><s style="width:${100*(bs[s]||0)/mx}%"></s></i><b>${bs[s]||0}</b></div>`).join('')}</div>
-<div class="card"><h2>Shipments by carrier</h2>${d.by_carrier.map(c=>`<div class="bar"><span>${esc(c.name)}</span><i><s style="width:${100*(c.total-c.delayed)/cm}%"></s><s class="d" style="width:${100*c.delayed/cm}%"></s></i><b>${c.total}</b></div>`).join('')}<small style="color:var(--mut)">Teal = on schedule, orange = delayed</small></div>
+<div class="grid c2"><div class="card"><h2>Shipments by status</h2><div style="height:210px;position:relative"><canvas id="ch-status"></canvas></div></div>
+<div class="card"><h2>Shipments by carrier</h2><div style="height:210px;position:relative"><canvas id="ch-carrier"></canvas></div></div>
 <div class="card"><h2>Exceptions by type</h2>${EXT.map(t=>`<div class="bar"><span>${t.replace(/_/g,' ')}</span><i><s style="width:${100*(et[t]||0)/em}%"></s></i><b>${et[t]||0}</b></div>`).join('')}<small style="color:var(--mut)">Open and resolved exceptions by type</small></div>
 <div class="card"><h2>Cargo value by currency</h2>${(d.value_by_currency||[]).map(v=>`<p>${esc(v.currency)} ${fmtMoney(v.original_total)} <small style="color:var(--mut)">≈ ${fmtMoney(v.base_total)} ${esc(d.base_currency)} · ${v.shipments} shipment(s)</small></p>`).join('')||'<p>No cargo values recorded.</p>'}<small style="color:var(--mut)">Each shipment is converted once, with the rate stored when it was created.</small></div></div>`}
 
@@ -136,10 +142,15 @@ async function vAudit(){
  return`<h1>Audit log</h1><p class="sub">Who did what, and when.</p><div class="card tw" style="padding:0"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Detail</th></tr></thead><tbody>${(P.data||[]).map(a=>`<tr><td>${fmt(a.created_at)}</td><td>${esc(a.user?.name||'system')}</td><td>${esc(a.action)}</td><td>${esc(a.entity_type)}#${a.entity_id}</td><td>${esc(a.details||'')}</td></tr>`).join('')||'<tr><td colspan="5">No entries yet.</td></tr>'}</tbody></table></div>
 <div class="pg"><button class="b2 sm" data-a="aupage" data-n="${P.current_page-1}" ${P.current_page<2?'disabled':''}>Previous</button>Page ${P.current_page} of ${P.last_page}<button class="b2 sm" data-a="aupage" data-n="${P.current_page+1}" ${P.current_page>=P.last_page?'disabled':''}>Next</button></div>`}
 
+async function vUsers(){
+ const r=await api('GET','/users');if(r.status!==200)return err(r);const L=r.json.data||[];
+ return`<div class="row between"><div><h1>Users</h1><p class="sub">Manage user accounts and roles. Only administrators can access this page.</p></div><button class="b1" data-a="addusr">Add user</button></div>
+<div class="card tw" style="padding:0"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Created</th><th></th></tr></thead><tbody>${L.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${pill(u.role.toUpperCase(),u.role==='admin'?'HIGH':u.role==='operator'?'MEDIUM':'LOW')}</td><td>${fmt(u.created_at)}</td><td><button class="b2 sm" data-a="edusr" data-id="${u.id}" data-r="${esc(u.role)}" data-n="${esc(u.name)}">Edit</button> ${u.id!==ME.id?`<button class="b2 sm danger" data-a="delusr" data-id="${u.id}">Delete</button>`:''}</td></tr>`).join('')}</tbody></table></div>`}
+
 const err=r=>`<h1>${r.status===403?'Not allowed':'Something went wrong'}</h1><p class="sub">${esc(r.json.message||'Request failed.')} ${r.status===422?'Check the filter values.':''}</p>`;
 
 function shell(body,pg,unread){
- const N=[['dashboard','Dashboard'],['shipments','Shipments'],['map','Live map'],['exceptions','Exceptions'],['alerts','Notifications'+(unread?` (${unread})`:'')],['master','Master data'],...(ME.role==='admin'?[['audit','Audit log']]:[])];
+ const N=[['dashboard','Dashboard'],['shipments','Shipments'],['map','Live map'],['exceptions','Exceptions'],['alerts','Notifications'+(unread?` (${unread})`:'')],['master','Master data'],...(ME.role==='admin'?[['users','Users'],['audit','Audit log']]:[])];
  return`<div class="shell"><nav class="side"><b>Cargo<i>Trace</i></b>${N.map(n=>`<a href="#${n[0]}" class="${pg===n[0]?'on':''}">${n[1]}</a>`).join('')}<div class="me">${esc(ME.name)}<br>${ME.role}<br><a href="#" data-a="logout" style="color:#5fd0e2;display:inline">Sign out</a></div></nav><main>${body}</main></div>`}
 
 async function route(){
@@ -150,7 +161,7 @@ async function route(){
   ME=r.json.data;
  }
  const h=location.hash.slice(1)||'dashboard',[pg,pid]=h.split('-');
- const V={dashboard:vDash,shipments:vShips,map:vMap,exceptions:vEx,alerts:vAlerts,master:vMaster,audit:vAudit};
+ const V={dashboard:vDash,shipments:vShips,map:vMap,exceptions:vEx,alerts:vAlerts,master:vMaster,users:vUsers,audit:vAudit};
  const[body,n]=await Promise.all([pg==='shipment'?vShip(+pid):(V[pg]||vDash)(),api('GET','/notifications')]);
  if(id!==RID||!ME)return;
  app.innerHTML=shell(body,pg==='shipment'?'shipments':(V[pg]?pg:'dashboard'),(n.json.data||[]).filter(x=>!x.read_at).length);
@@ -191,6 +202,23 @@ document.addEventListener('click',async e=>{
  else if(a==='exs'){const r=await api('PATCH','/exceptions/'+id,{status:t.dataset.s});toast(r.status===200?'Exception updated':(r.json.errors?.status?.[0]||r.json.message));route()}
  else if(a==='del'){if(confirm('Delete this shipment and its history?')){const r=await api('DELETE','/shipments/'+id);toast(r.status===204?'Shipment deleted':r.json.message);location.hash='shipments';route()}}
  else if(a==='addcar')dlg('Add carrier',[{n:'name',l:'Name'},{n:'code',l:'Code'}],b=>api('POST','/carriers',b));
- else if(a==='addloc')dlg('Add location',[{n:'name',l:'Name'},{n:'country',l:'Country code (2 letters)'},{n:'latitude',l:'Latitude',t:'number'},{n:'longitude',l:'Longitude',t:'number'}],b=>api('POST','/locations',b));
+ else if(a==='addloc'){
+  dlg('Add location',[{n:'name',l:'Name'},{n:'country',l:'Country code (2 letters)'},{n:'latitude',l:'Latitude',t:'number'},{n:'longitude',l:'Longitude',t:'number'}],b=>api('POST','/locations',b));
+  const d=document.querySelector('dialog:last-of-type'),nl=d?.querySelector('input[name="name"]')?.parentElement;
+  if(nl){
+   const gb=document.createElement('button');gb.type='button';gb.className='b2 sm';gb.textContent='Lookup coordinates (Geocoding API)';gb.style.marginTop='6px';
+   gb.onclick=async()=>{
+    const q=d.querySelector('input[name="name"]').value.trim();if(q.length<2){toast('Enter location name first');return}
+    gb.disabled=true;gb.textContent='Looking up…';
+    const r=await api('GET','/geocode?q='+encodeURIComponent(q));gb.disabled=false;gb.textContent='Lookup coordinates (Geocoding API)';
+    if(r.status===200&&r.json.data?.length){const p=r.json.data[0];d.querySelector('input[name="country"]').value=p.country_code||'';d.querySelector('input[name="latitude"]').value=p.latitude??'';d.querySelector('input[name="longitude"]').value=p.longitude??'';toast(`Found: ${p.name}, ${p.country_code}`)}
+    else toast(r.json.message||'Location not found');
+   };
+   nl.appendChild(gb);
+  }
+ }
+ else if(a==='addusr')dlg('Add user',[{n:'name',l:'Name'},{n:'email',l:'Email',t:'email'},{n:'password',l:'Password (min 8 chars)',t:'password'},{n:'role',l:'Role',t:'select',o:[['customer','Customer'],['operator','Operator'],['admin','Administrator']]}],b=>api('POST','/users',b));
+ else if(a==='edusr')dlg('Edit user',[{n:'name',l:'Name',v:t.dataset.n},{n:'role',l:'Role',t:'select',v:t.dataset.r,o:[['customer','Customer'],['operator','Operator'],['admin','Administrator']]}],b=>api('PATCH','/users/'+id,b));
+ else if(a==='delusr'){if(confirm('Delete this user?')){const r=await api('DELETE','/users/'+id);toast(r.status===204?'User deleted':r.json.message);route()}}
 });
 window.addEventListener('hashchange',route);route();
