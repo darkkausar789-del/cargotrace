@@ -20,6 +20,7 @@ class DashboardController extends Controller
         $delayed = $late($base())->count();
         $delivered = $base()->where('status', 'DELIVERED')->count();
         $onTime = $base()->where('status', 'DELIVERED')->whereColumn('estimated_arrival', '<=', 'expected_arrival')->count();
+        $withExceptions = $base()->whereHas('exceptions')->count();
 
         $avgDelay = $late($base())->get(['expected_arrival', 'estimated_arrival'])
             ->avg(fn ($s) => ($s->estimated_arrival->getTimestamp() - $s->expected_arrival->getTimestamp()) / 3600);
@@ -34,6 +35,7 @@ class DashboardController extends Controller
             'delayed' => $delayed,
             'open_exceptions' => ShipmentException::where('status', '!=', 'RESOLVED')->whereIn('shipment_id', $base()->select('id'))->count(),
             'delay_rate_percent' => $total ? round(100 * $delayed / $total, 1) : 0,
+            'exception_rate_percent' => $total ? round(100 * $withExceptions / $total, 1) : 0,
             'on_time_delivery_percent' => $delivered ? round(100 * $onTime / $delivered, 1) : 0,
             'avg_delay_hours' => round($avgDelay ?? 0, 1),
             'avg_exception_resolution_hours' => round($avgResolve ?? 0, 1),

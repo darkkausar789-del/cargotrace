@@ -16,8 +16,19 @@ class ShipmentController extends Controller
     public function index(Request $r)
     {
         Gate::authorize('viewAny', Shipment::class);
-        $r->validate(['per_page' => 'integer|min:1|max:100', 'dir' => 'in:asc,desc', 'delay' => 'in:delayed,on_time',
-            'sort' => 'in:shipment_number,status,expected_arrival,estimated_arrival,created_at', 'status' => Rule::in(Shipment::FLOW)]);
+        $r->validate([
+            'q' => 'nullable|string|max:100',
+            'per_page' => 'integer|min:1|max:100',
+            'dir' => 'in:asc,desc',
+            'delay' => 'in:delayed,on_time',
+            'sort' => 'in:shipment_number,status,expected_arrival,estimated_arrival,created_at',
+            'status' => Rule::in(Shipment::FLOW),
+            'carrier_id' => 'nullable|integer|exists:carriers,id',
+            'origin_id' => 'nullable|integer|exists:locations,id',
+            'destination_id' => 'nullable|integer|exists:locations,id',
+            'date_from' => 'nullable|date',
+            'date_to' => 'nullable|date',
+        ]);
 
         return Shipment::query()->visibleTo($r->user())
             ->with(['customer:id,name', 'carrier', 'origin', 'destination', 'latestEvent'])

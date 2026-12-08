@@ -54,7 +54,8 @@ class CurrencyShipmentTest extends TestCase
         config(['cargotrace.base_currency' => 'USD']);
         Sanctum::actingAs(User::forceCreate(['name' => 'Admin', 'email' => 'a@test.dev', 'role' => 'admin', 'password' => Hash::make('password')]));
         $this->getJson('/api/dashboard')->assertOk()->assertJsonPath('data.avg_delay_hours', 0)->assertJsonPath('data.base_currency', 'USD')
-            ->assertJsonStructure(['data' => ['cargo_value_base', 'value_by_currency', 'avg_exception_resolution_hours']]);
+            ->assertJsonPath('data.exception_rate_percent', 0)
+            ->assertJsonStructure(['data' => ['cargo_value_base', 'value_by_currency', 'avg_exception_resolution_hours', 'exception_rate_percent']]);
         $this->getJson('/api/currencies')->assertOk()->assertJsonStructure(['base', 'currencies']);
     }
 }

@@ -1,7 +1,7 @@
 <?php
 namespace Tests\Feature;
 
-use App\Models\User;
+use App\Models\{Carrier, Location, Shipment, User};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
@@ -69,5 +69,35 @@ class UserManagementTest extends TestCase
         // Delete other user
         $this->deleteJson("/api/users/{$created['id']}")->assertNoContent();
         $this->assertDatabaseMissing('users', ['id' => $created['id']]);
+    }
+
+    public function test_admin_cannot_delete_a_user_with_related_records(): void
+    {
+        $admin = $this->makeUser('admin', 'admin2@test.dev');
+        $customer = $this->makeUser('customer', 'cust2@test.dev');
+        $carrier = Carrier::create(['name' => 'Line', 'code' => 'LN2']);
+        $origin = Location::create(['name' => 'Jakarta', 'country' => 'ID', 'latitude' => -6.1, 'longitude' => 106.8]);
+        $destination = Location::create(['name' => 'Rotterdam', 'country' => 'NL', 'latitude' => 51.9, 'longitude' => 4.5]);
+
+        Shipment::forceCreate([
+            'shipment_number' => 'CT-26-99999',
+            'customer_id' => $customer->id,
+            'carrier_id' => $carrier->id,
+            'origin_id' => $origin->id,
+            'destination_id' => $destination->id,
+            'cargo_type' => 'Electronics',
+            'weight_kg' => 100,
+            'volume_m3' => 1,
+            'expected_departure' => now(),
+            'expected_arrival' => now()->addDay(),
+            'estimated_arrival' => now()->addDay(),
+            'status' => 'CREATED',
+        ]);
+
+        Sanctum::actingAs($admin);
+        $this->deleteJson("/api/users/{$customer->id}")
+            ->assertStatus(422)
+            ->assertJsonStructure(['message', 'errors']);
+        $this->assertDatabaseHas('users', ['id' => $customer->id]);
     }
 }

@@ -161,4 +161,25 @@ class ShipmentApiTest extends TestCase
         Http::fake(['*' => Http::response([], 500)]);
         $this->getJson("/api/shipments/$id/weather")->assertStatus(502);
     }
+
+    public function test_filter_values_are_validated(): void
+    {
+        $this->refs();
+        Sanctum::actingAs($this->user('operator'));
+
+        $this->getJson('/api/shipments?q[]=x')->assertStatus(422)->assertJsonValidationErrors(['q']);
+        $this->getJson('/api/shipments?date_from=abc')->assertStatus(422)->assertJsonValidationErrors(['date_from']);
+        $this->getJson('/api/shipments?carrier_id=abc')->assertStatus(422)->assertJsonValidationErrors(['carrier_id']);
+        $this->getJson('/api/shipments?origin_id=999')->assertStatus(422)->assertJsonValidationErrors(['origin_id']);
+    }
+
+    public function test_dashboard_reports_exception_rate(): void
+    {
+        $this->refs();
+        $id = $this->createShipment($this->user('customer'));
+        $this->postJson("/api/shipments/$id/exceptions", ['type' => 'CUSTOMS_HOLD', 'severity' => 'HIGH'])->assertCreated();
+
+        $data = $this->getJson('/api/dashboard')->assertOk()->json('data');
+        $this->assertEquals(100.0, $data['exception_rate_percent']);
+    }
 }

@@ -6,14 +6,14 @@ Logistics operators manage shipments and tracking events; customers follow statu
 ## Scenario
 
 A global scenario: sea lanes between Asia, Europe, North America and Oceania, with cargo values in several currencies.
-Delay rules and the base currency are configuration, not code (`.env`). See `docs/NEUTRAL_VERSION_CHANGES.md` for what to change when the scenario is fixed.
+Delay rules and the base currency are configuration, not code (`.env`). The lecturer confirmed the global scenario; see `docs/NEUTRAL_VERSION_CHANGES.md` for the tunable parameters.
 
 | Item | Default |
 |---|---|
 | Delay bands | LOW up to 6 h, MEDIUM up to 24 h, HIGH above (`DELAY_LOW_HOURS`, `DELAY_MEDIUM_HOURS`) |
 | Base currency | USD (`BASE_CURRENCY`) |
 | Demo lanes | Asia - Europe (via Suez), Europe - New York, SE Asia - Sydney/Melbourne, East Asia - Los Angeles |
-| Dashboard KPIs | On-time delivery rate, average delay, average exception resolution time |
+| Dashboard KPIs | Delay/exception rate, on-time delivery rate, average delay, average exception resolution time |
 
 ## Features
 
@@ -24,7 +24,7 @@ Delay rules and the base currency are configuration, not code (`.env`). See `doc
 - Role-based access (administrator, operator, customer) enforced on the server with a policy; administrators can manage users and roles; customers only see their own shipments.
 - Leaflet + OpenStreetMap map with origin, destination, tracking points and popups; routes crossing the Pacific are drawn correctly.
 - External API integrations via Laravel HTTP Client (Open-Meteo Weather & Open-Meteo Geocoding for coordinate lookup) with timeout and error handling. Weather is context only, not a delay prediction.
-- Dashboard from database data with Chart.js visualizations, search, filters, sorting, server-side pagination, in-app notifications and an audit log.
+- Dashboard from database data with delay/exception rates and Chart.js visualizations, search, filters, sorting, server-side pagination, in-app notifications and an audit log.
 
 ## Setup
 
@@ -134,7 +134,7 @@ These choices were made by the team. Each one is configuration, so it can change
 | Base currency | USD | Common reference for global freight; change with BASE_CURRENCY |
 | Cargo value | Optional, one currency per shipment, converted once at creation and the rate is stored | Totals never change retroactively |
 | Exchange rates | Static demo values in config/cargotrace.php | No external dependency and deterministic tests; a rate API is future work |
-| KPIs | On-time delivery rate (primary), average delay, average exception resolution time | Covers the KPIs named in the group examples of the brief |
+| KPIs | On-time delivery rate (primary), delay/exception rates, average delay, average exception resolution time | Covers the KPIs named in the brief |
 | Demo exceptions | Spread evenly over the six types | Neutral for a global scenario |
 ## Known limitations / future work
 

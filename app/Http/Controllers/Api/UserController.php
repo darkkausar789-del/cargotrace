@@ -76,6 +76,13 @@ class UserController extends Controller
             return response()->json(['message' => 'You cannot delete your own account.'], 422);
         }
 
+        if ($user->shipments()->exists() || $user->trackingEvents()->exists() || $user->reportedExceptions()->exists()) {
+            return response()->json([
+                'message' => 'This user still has related shipments, tracking events or exceptions and cannot be deleted.',
+                'errors' => ['user' => ['Reassign or delete the related records first.']],
+            ], 422);
+        }
+
         $info = "{$user->email} ({$user->role})";
         $id = $user->id;
         $user->delete();

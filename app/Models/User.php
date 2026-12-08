@@ -18,6 +18,10 @@ class User extends Authenticatable
         return ['email_verified_at' => 'datetime', 'password' => 'hashed'];
     }
 
+    public function shipments() { return $this->hasMany(Shipment::class, 'customer_id'); }
+    public function trackingEvents() { return $this->hasMany(TrackingEvent::class, 'created_by'); }
+    public function reportedExceptions() { return $this->hasMany(ShipmentException::class, 'reported_by'); }
+
     public function isAdmin(): bool { return $this->role === 'admin'; }
     public function isStaff(): bool { return in_array($this->role, ['admin', 'operator'], true); }
 }
