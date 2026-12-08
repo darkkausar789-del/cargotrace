@@ -24,7 +24,7 @@ class ExceptionService
             $s->events()->create(['event_type' => 'EXCEPTION', 'occurred_at' => $last && $last->occurred_at->gt(now()) ? $last->occurred_at : now(),
                 'location_id' => $last?->location_id ?? $s->origin_id, 'latitude' => $last?->latitude ?? $s->origin->latitude,
                 'longitude' => $last?->longitude ?? $s->origin->longitude, 'description' => "{$x->type} ({$x->severity})", 'created_by' => $actor->id]);
-            $this->activity->notifyCustomer($s, "exception {$x->type} ({$x->severity})");
+            $this->activity->notifyCustomer($s, 'exception '.str_replace('_', ' ', $x->type)." ({$x->severity})");
             $this->activity->log('exception.created', 'shipment', $s->id, $x->type);
             return $x;
         });
@@ -38,7 +38,7 @@ class ExceptionService
             throw ValidationException::withMessages(['status' => ['Status can only move forward: OPEN, INVESTIGATING, RESOLVED.']]);
         }
         $x->forceFill(['status' => $to, 'resolved_at' => $to === 'RESOLVED' ? now() : null])->save();
-        $this->activity->notifyCustomer($x->shipment, "exception {$x->type} is now {$to}");
+        $this->activity->notifyCustomer($x->shipment, 'exception '.str_replace('_', ' ', $x->type)." is now {$to}");
         $this->activity->log('exception.updated', 'exception', $x->id, $to);
         return $x;
     }

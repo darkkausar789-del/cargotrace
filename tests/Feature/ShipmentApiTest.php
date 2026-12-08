@@ -1,7 +1,7 @@
 <?php
 namespace Tests\Feature;
 
-use App\Models\{Carrier, Location, User};
+use App\Models\{Carrier, Location, User, UserNotification};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\{Hash, Http};
 use Laravel\Sanctum\Sanctum;
@@ -137,10 +137,14 @@ class ShipmentApiTest extends TestCase
     public function test_exception_status_only_moves_forward(): void
     {
         $this->refs();
-        $id = $this->createShipment($this->user('customer'));
+        $customer = $this->user('customer');
+        $id = $this->createShipment($customer);
         $x = $this->postJson("/api/shipments/$id/exceptions", ['type' => 'CUSTOMS_HOLD', 'severity' => 'HIGH'])->assertCreated()->json('data.id');
         $this->patchJson("/api/exceptions/$x", ['status' => 'RESOLVED'])->assertOk();
         $this->patchJson("/api/exceptions/$x", ['status' => 'OPEN'])->assertStatus(422);
+        $messages = UserNotification::where('user_id', $customer->id)->where('shipment_id', $id)->pluck('message');
+        $this->assertTrue($messages->contains(fn ($m) => str_contains($m, 'exception CUSTOMS HOLD is now RESOLVED')));
+        $this->assertFalse($messages->contains(fn ($m) => str_contains($m, '_')));
     }
 
     public function test_only_admin_can_create_carrier_and_delete_shipment(): void

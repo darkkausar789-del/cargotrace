@@ -1,7 +1,7 @@
 <?php
 namespace Database\Seeders;
 
-use App\Models\{Carrier, Location, Shipment, ShipmentException, User};
+use App\Models\{Carrier, Location, Shipment, ShipmentException, User, UserNotification};
 use App\Services\CurrencyService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -124,6 +124,9 @@ class DatabaseSeeder extends Seeder
                 $ev('EXCEPTION', $found, $pos(0.6), "{$x->type} ({$x->severity})");
             }
         }
+
+        $demo = Shipment::where('shipment_number', 'CT-26-00001')->first();
+        UserNotification::create(['user_id' => $customers[0], 'shipment_id' => $demo->id, 'message' => "{$demo->shipment_number}: in transit"]);
     }
 
     /** Origin, the way out of the origin port, the open-sea lane, the way into the destination port, destination. */
