@@ -39,14 +39,55 @@ function dlg(title,fields,fn){
  };
 }
 
-function initMap(id,pts,line){
+function arcPath(a,b){
+ const len=Math.hypot(b[1]-a[1],b[0]-a[0])||1;
+ let px=-(b[0]-a[0])/len,py=(b[1]-a[1])/len;
+ const mid=(a[0]+b[0])/2;
+ if(mid!==0&&py*mid<0){px=-px;py=-py}
+ else if(mid===0&&px<0){px=-px;py=-py}
+ const bow=Math.min(16,Math.max(1.5,len*.12));
+ const cLat=(a[0]+b[0])/2+py*bow,cLng=(a[1]+b[1])/2+px*bow,out=[];
+ for(let i=0;i<=48;i++){const t=i/48,u=1-t;out.push([u*u*a[0]+2*u*t*cLat+t*t*b[0],u*u*a[1]+2*u*t*cLng+t*t*b[1]])}
+ return out;
+}
+
+function initMap(id,pts,line,planned){
  if(typeof L==='undefined'){$('#'+id).innerHTML='<p class="note">Leaflet could not be loaded. Check your internet connection.</p>';return}
  const m=L.map(id).setView([10,100],2);
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(m);
- const b=[];
- pts.forEach(p=>{L.circleMarker([p.lat,p.lng],{radius:p.r||6,color:'#fff',weight:1.5,fillColor:p.c,fillOpacity:.95}).addTo(m).bindPopup(p.tip);b.push([p.lat,p.lng])});
- if(line)L.polyline(line,{color:'#0b6e7f',dashArray:'6 6',weight:2}).addTo(m);
+ const b=[],sel=[];
+ const clear=()=>{sel.forEach(x=>m.removeLayer(x));sel.length=0};
+ const draw=(seg,opt)=>L.polyline(seg,Object.assign({interactive:false,lineCap:'round',lineJoin:'round'},opt)).addTo(m);
+ pts.forEach(p=>{
+  const mk=L.circleMarker([p.lat,p.lng],{radius:p.r||6,color:'#fff',weight:1.5,fillColor:p.c,fillOpacity:.95}).addTo(m).bindPopup(p.tip);
+  b.push([p.lat,p.lng]);
+  if(p.route){
+   const seg=[];
+   for(let i=1;i<p.route.length;i++)seg.push(...arcPath(p.route[i-1],p.route[i]));
+   seg.forEach(q=>b.push(q));
+   draw(seg,{color:'#0b6e7f',dashArray:'3 7',weight:1.4,opacity:.4});
+   mk.on('click',()=>{clear();
+    const r=p.route,tr=arcPath(r[0],r[1]),fu=arcPath(r[1],r[r.length-1]);
+    if(r[0][0]!==r[1][0]||r[0][1]!==r[1][1]){
+     sel.push(draw(tr,{color:'#fff',weight:5.5,opacity:.9}));
+     sel.push(draw(tr,{color:'#0b6e7f',weight:2.5,opacity:.95}));
+    }
+    sel.push(draw(fu,{color:'#0b6e7f',weight:2.5,dashArray:'0.1 8',opacity:.7}));
+    sel.push(L.circleMarker(r[0],{radius:5,color:'#1f7a4d',weight:2,fillColor:'#fff',fillOpacity:1}).addTo(m));
+    const e=r[r.length-1];
+    if(e[0]!==r[0][0]||e[1]!==r[0][1])sel.push(L.circleMarker(e,{radius:5,color:'#12232e',weight:2,fillColor:'#fff',fillOpacity:1}).addTo(m));
+   });
+  }
+ });
+ if(line&&line.length>1){
+  let seg=[];
+  for(let i=1;i<line.length;i++)seg=seg.concat(arcPath(line[i-1],line[i]));
+  draw(seg,{color:'#fff',weight:6.5,opacity:.9});
+  draw(seg,{color:'#0b6e7f',weight:3.2,opacity:.95});
+ }
+ if(planned&&planned.length===2)draw(arcPath(planned[0],planned[1]),{color:'#0b6e7f',weight:3,dashArray:'0.1 9',opacity:.65});
  if(b.length)m.fitBounds(b,{padding:[30,30],maxZoom:6});
+ m.on('click',clear);
  setTimeout(()=>m.invalidateSize(),60);
 }
 
@@ -100,8 +141,9 @@ async function vShip(id){
   const last=pts[pts.length-1];
   if(pts.length>1)pts.push({lat:last.lat,lng:last.lng,c:LC[d.level]||'#0b6e7f',r:10,tip:`<b>Current position</b><br>${esc(s.status)}`});
   const dl=un(s.destination.longitude);pts.push({lat:s.destination.latitude,lng:dl,c:'#12232e',r:8,tip:'Destination: '+esc(s.destination.name)});
-  if(done)path.push([s.destination.latitude,dl]);
-  initMap('map',pts,path);
+  const dest=[s.destination.latitude,dl];
+  if(done)path.push(dest);
+  initMap('map',pts,path,done?null:[path[path.length-1],dest]);
   api('GET',`/shipments/${id}/weather`).then(w=>{const el=$('#wx');if(!el)return;el.textContent=w.status===200&&w.json.data?`${w.json.data.temperature_c} °C, wind ${w.json.data.windspeed_kmh} km/h at ${w.json.data.location}`:(w.json.message||'Weather is not available right now.')+' Shipment data is still accurate.'});
  };
  return`<a href="#shipments">← All shipments</a><div class="row between" style="margin-top:6px"><div><h1>${esc(s.shipment_number)} ${pill(s.status)} ${pill(d.level)}</h1><p class="sub">${esc(s.origin.name)} → ${esc(s.destination.name)} · ${esc(s.carrier.name)} · ${esc(s.customer?.name)}</p></div>
@@ -117,8 +159,16 @@ ${(s.items||[]).length?`<p>Items: ${s.items.map(i=>`${esc(i.description)} × ${i
 async function vMap(){
  const r=await api('GET','/shipments?per_page=100');if(r.status!==200)return err(r);
  const A=(r.json.data||[]).filter(s=>s.status!=='DELIVERED'&&s.latest_event&&s.latest_event.latitude!=null);
- AFTER=()=>initMap('map',A.map(s=>({lat:s.latest_event.latitude,lng:s.latest_event.longitude,c:LC[s.delay.level]||'#0b6e7f',r:8,tip:`<b><a href="#shipment-${s.id}">${esc(s.shipment_number)}</a></b><br>${esc(s.status)} · ${esc(s.delay.level)}<br>${fmt(s.latest_event.occurred_at)}<br>${esc(s.latest_event.description||'')}`})));
- return`<h1>Live map</h1><p class="sub">Latest known position of every active shipment. Colour shows delay level. ${A.length} shipment(s) on the map.</p><div id="map" class="mapbox" style="height:520px"></div>`}
+ AFTER=()=>initMap('map',A.map(s=>{
+  let ref=s.origin.longitude;const un=l=>{while(l-ref>180)l-=360;while(l-ref<-180)l+=360;ref=l;return l};
+  const o=[s.origin.latitude,un(s.origin.longitude)];
+  const c=[s.latest_event.latitude,un(s.latest_event.longitude)];
+  const d=[s.destination.latitude,un(s.destination.longitude)];
+  return {lat:c[0],lng:c[1],c:LC[s.delay.level]||'#0b6e7f',r:8,route:[o,c,d],tip:`<b><a href="#shipment-${s.id}">${esc(s.shipment_number)}</a></b><br>${esc(s.status)} · ${esc(s.delay.level)}<br>${fmt(s.latest_event.occurred_at)}<br>${esc(s.latest_event.description||'')}`};
+ }));
+ return`<h1>Live map</h1><p class="sub">Latest known position of every active shipment. Colour shows delay level. ${A.length} shipment(s) on the map. Click a dot to highlight its route to the destination.</p>
+<div class="mapwrap"><div id="map" class="mapbox" style="height:520px"></div>
+<div class="maplegend"><b>Delay level</b><span><i class="lgdot" style="background:#1f7a4d"></i>On time</span><span><i class="lgdot" style="background:#c9a100"></i>Low</span><span><i class="lgdot" style="background:#d9680f"></i>Medium</span><span><i class="lgdot" style="background:#c4263a"></i>High</span></div></div>`}
 
 async function vEx(){
  const r=await api('GET','/exceptions?page='+EP);if(r.status!==200)return err(r);
